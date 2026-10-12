@@ -11,6 +11,8 @@ import sys
 import ctypes
 import tempfile
 import urllib.request
+import urllib.error
+import ssl
 import webbrowser
 from pathlib import Path
 
@@ -58,13 +60,29 @@ def gh_download(logger, repo_path: str):
     url = GITHUB_RAW + "/" + urllib.request.quote(repo_path, safe="/")
     local = TEMP_DIR / Path(repo_path).name
     logger.log(f"   Downloading: {Path(repo_path).name} ...")
-    try:
-        urllib.request.urlretrieve(url, local)
-        logger.log(f"   OK: {local.name}")
-        return local
-    except Exception as e:
-        logger.log(f"   ERROR: {e}")
-        return None
+    req = urllib.request.Request(url, headers={"User-Agent": "WinTweaksGUI/1.0"})
+    for attempt, verify in enumerate((True, False)):
+        try:
+            ctx = ssl.create_default_context()
+            if not verify:
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE
+                logger.log("   SSL cert error — retrying without verification...")
+            with urllib.request.urlopen(req, context=ctx, timeout=30) as resp:
+                local.write_bytes(resp.read())
+            logger.log(f"   OK: {local.name}")
+            return local
+        except urllib.error.URLError as e:
+            reason = str(e.reason) if hasattr(e, "reason") else str(e)
+            if verify and any(k in reason.upper() for k in ("SSL", "CERTIFICATE", "CERT")):
+                continue
+            logger.log(f"   ERROR: {e}")
+            return None
+        except Exception as e:
+            logger.log(f"   ERROR: {e}")
+            return None
+    logger.log("   ERROR: Download failed (SSL issue on this system).")
+    return None
 
 # ── Blocking runners (used sequentially) ─────────────────────────────────────
 def _run_window_block(logger, label: str, cmd: list, cwd=None):
@@ -83,36 +101,12 @@ def _run_window_block(logger, label: str, cmd: list, cwd=None):
     except Exception as e:
         logger.log(f"XX  {e}")
 
-def _do_ps1(logger, label, repo_path, wait_children=False):
+def _do_ps1(logger, label, repo_path):
     local = gh_download(logger, repo_path)
     if local:
-        if wait_children:
-            si = subprocess.STARTUPINFO()
-            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            si.wShowWindow = 0
-            ps_cmd = (
-                f"Start-Process powershell.exe "
-                f"-ArgumentList '-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File','{str(local)}'"
-                f" -Wait"
-            )
-            logger.log(f"\n>> {label}")
-            try:
-                proc = subprocess.Popen(
-                    ["powershell.exe", "-ExecutionPolicy", "Bypass",
-                     "-WindowStyle", "Hidden", "-Command", ps_cmd],
-                    cwd=str(local.parent),
-                    startupinfo=si,
-                    creationflags=subprocess.CREATE_NO_WINDOW,
-                )
-                proc.wait()
-                logger.log(f"OK  {label} — done." if proc.returncode == 0
-                           else f"XX  {label} — exit code {proc.returncode}")
-            except Exception as e:
-                logger.log(f"XX  {e}")
-        else:
-            _run_window_block(logger, label,
-                              ["powershell.exe", "-ExecutionPolicy", "Bypass", "-File", str(local)],
-                              cwd=local.parent)
+        _run_window_block(logger, label,
+                          ["powershell.exe", "-ExecutionPolicy", "Bypass", "-File", str(local)],
+                          cwd=local.parent)
 
 def _do_bat(logger, label, repo_path):
     local = gh_download(logger, repo_path)
@@ -538,7 +532,7 @@ class App(ctk.CTk):
         if a["cpp"].get():
             tasks.append(lambda: _do_ps1(self.logger, "C++ Redist", "2 Drivers/C++.ps1"))
         if a["directx"].get():
-            tasks.append(lambda: _do_ps1(self.logger, "DirectX", "2 Drivers/DirectX.ps1", wait_children=True))
+            tasks.append(lambda: _do_ps1(self.logger, "DirectX", "2 Drivers/DirectX.ps1"))
         if a["deb_all"].get():
             tasks.append(lambda: _do_ps1(self.logger, "Debloat All",
                 "3 Automation/Debloat Windows Apps/Debloat (all)/Debloat all Windows Apps.ps1"))
