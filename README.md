@@ -35,4 +35,4 @@ Since this interacts with low-level system settings, **Windows Defender or other
 ---
 
 ### ⚠️ Disclaimer
-*Use at your own risk.* I built this for myself, and it works perfectly on my machine, but I’m not responsible if you break your OS settings. **Always create a System Restore point before you start tweaking.**
+*Use at your own risk.* I built this for myself, and it works perfectly on my machine, but I’m not responsible if you break your OS settings.
