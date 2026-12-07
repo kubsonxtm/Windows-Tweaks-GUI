@@ -96,7 +96,6 @@ def is_admin():
         return False
 
 def relaunch_as_admin():
-    """Start an elevated copy. Returns True if the UAC prompt was accepted."""
     params = None if getattr(sys, "frozen", False) else f'"{os.path.abspath(__file__)}"'
     ret = ctypes.windll.shell32.ShellExecuteW(
         None, "runas", sys.executable, params, None, 1
@@ -107,10 +106,8 @@ def run_as_admin():
     if relaunch_as_admin():
         sys.exit()
 
-# ── DETEKCJA POWERSHELL ──────────────────────────────────────────────────────
+# ── Powershell detection ──────────────────────────────────────────────────────
 def is_ps_unlocked():
-    """True if the effective PowerShell execution policy allows running scripts.
-    Slow PowerShell cold-start is tolerated (long timeout + one retry)."""
     allowed = {"remotesigned", "unrestricted", "bypass"}
     for _ in range(2):
         try:
@@ -213,7 +210,7 @@ class Worker(QThread):
             task(i)
         self.done.emit()
 
-# ── Widgety ──────────────────────────────────────────────────────────────────
+# ── Widgets ──────────────────────────────────────────────────────────────────
 class ActionRow(QFrame):
     def __init__(self, label, desc, btn_text, callback):
         super().__init__()
@@ -322,12 +319,11 @@ class App(QMainWindow):
 
         self.ps_unlocked = False
         if not is_admin():
-            # No admin -> only the "Admin" tab is available, no PS check.
             self.log("⚠  Administrator rights missing.\n   Click 'Relaunch' on the Admin tab.")
             self.show()
             return
 
-        # ── Powershell (async check, never blocks the UI) ────────────
+        # ── Powershell (async check)
         self.ps_checked.connect(self._on_ps_checked)
         self.log("…  Checking PowerShell execution policy…")
         if self._start_run_btn:
@@ -486,7 +482,7 @@ class App(QMainWindow):
         row.addWidget(line, 1)
         layout.addLayout(row)
 
-    # ── Animacje ────────────────────────────────────────────────────
+    # ── Animations ────────────────────────────────────────────────────
     def _animate_stack(self, index, direction=1):
         if self.content_stack.currentIndex() == index:
             return
@@ -575,7 +571,6 @@ class App(QMainWindow):
             widget._is_animating = False
             
     def _fade_only(self, widget):
-        """Tylko płynne rozjaśnienie (bez przesuwania)."""
         if widget is None:
             return
 
@@ -675,7 +670,6 @@ class App(QMainWindow):
         threading.Thread(target=_task, daemon=True).start()
 
     def _on_ps_checked(self, ok):
-        # runs in the GUI thread (signal)
         if ok:
             if not self.ps_unlocked:
                 self.log("✔  PowerShell scripts enabled — loading all tabs…")
